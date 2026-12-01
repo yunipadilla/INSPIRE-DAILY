@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
-export function signToken(user) {
+export function signToken(user, expiresIn = env.jwtExpiresIn) {
   return jwt.sign({ sub: user.id, appRole: user.app_role }, env.jwtSecret, {
-    expiresIn: env.jwtExpiresIn,
+    expiresIn,
   });
 }
 

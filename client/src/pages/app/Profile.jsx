@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, insideInspireHq } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
 import SectionHeader from '../../components/SectionHeader';
@@ -157,11 +157,13 @@ export default function Profile() {
         </section>
       )}
 
-      <button onClick={handleLogout} className="pressable w-full rounded-lg py-2.5 font-semibold text-ink-secondary border border-border/16">
-        Log out
-      </button>
+      {!insideInspireHq && (
+        <button onClick={handleLogout} className="pressable w-full rounded-lg py-2.5 font-semibold text-ink-secondary border border-border/16">
+          Log out
+        </button>
+      )}
 
-      {hasHQAccess && (
+      {hasHQAccess && !insideInspireHq && (
         <section>
           <SectionHeader icon="🧑‍💼" iconBg="rgb(var(--color-primary) / 0.16)" title="Staff Tools" />
           <Link

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { insideInspireHq } from "./lib/api";
 import ProtectedRoute from './components/ProtectedRoute';
 import AppShell from './components/AppShell';
 import ThemeAccountSync from './components/ThemeAccountSync';
@@ -46,6 +47,16 @@ function HQLoading() {
   return <div className="py-16 text-center text-ink-muted text-sm">Loading…</div>;
 }
 
+function HqAccountNotice() {
+  return (
+    <div className="mx-auto max-w-md p-6 text-center text-ink">
+      <h1 className="text-xl font-semibold">Open Inspire Daily through Inspire HQ</h1>
+      <p className="mt-2 text-sm">Sign in with your linked Inspire HQ account to see your activity.</p>
+      <a href="/apps/inspire-daily" target="_parent" className="mt-4 inline-block underline">Return to Inspire HQ</a>
+    </div>
+  );
+}
+
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
@@ -58,11 +69,11 @@ export default function App() {
       <ThemeAccountSync />
       <Routes>
         <Route path="/" element={<RootRedirect />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/parental-consent" element={<ParentalConsent />} />
+        <Route path="/signup" element={insideInspireHq ? <HqAccountNotice /> : <Signup />} />
+        <Route path="/login" element={insideInspireHq ? <HqAccountNotice /> : <Login />} />
+        <Route path="/forgot-password" element={insideInspireHq ? <HqAccountNotice /> : <ForgotPassword />} />
+        <Route path="/reset-password" element={insideInspireHq ? <HqAccountNotice /> : <ResetPassword />} />
+        <Route path="/parental-consent" element={insideInspireHq ? <HqAccountNotice /> : <ParentalConsent />} />
 
         <Route element={<ProtectedRoute />}>
           <Route path="/app" element={<AppShell />}>
@@ -82,7 +93,7 @@ export default function App() {
           <Route path="/app/goals/new/custom" element={<NewCustomGoal />} />
         </Route>
 
-        <Route element={<RequireHQAccess />}>
+        {!insideInspireHq && <Route element={<RequireHQAccess />}>
           <Route
             path="/hq"
             element={
@@ -106,7 +117,7 @@ export default function App() {
             <Route path="tier-lab/:id" element={<HQTierLabMember />} />
             <Route path="settings" element={<HQSettings />} />
           </Route>
-        </Route>
+        </Route>}
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

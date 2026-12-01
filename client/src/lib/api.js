@@ -1,5 +1,8 @@
+export const insideInspireHq = import.meta.env.VITE_INSPIRE_HQ === "true";
+const apiBase = insideInspireHq ? "/api/inspire-daily/workspace" : "/api";
+
 export async function apiFetch(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${apiBase}${path}`, {
     method,
     credentials: 'include',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
