@@ -459,6 +459,7 @@ export default function InspireChallenge() {
             min={0}
             className="input w-20"
             placeholder="0"
+            aria-label="Volunteer hours"
             value={projectHours}
             onChange={(e) => updateProjectTime(e.target.value, projectMins)}
           />
@@ -469,6 +470,7 @@ export default function InspireChallenge() {
             max={59}
             className="input w-20"
             placeholder="0"
+            aria-label="Volunteer minutes"
             value={projectMins}
             onChange={(e) => updateProjectTime(projectHours, e.target.value)}
           />

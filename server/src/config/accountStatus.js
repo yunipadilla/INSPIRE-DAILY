@@ -15,6 +15,10 @@ export const ACCOUNT_STATUS = Object.freeze({
   DENIED: 'denied',
 });
 
+// Keep standalone signup and Inspire HQ enrollment on the same policy.
+export const PARENTAL_CONSENT_ENABLED = false;
+export const UNDER_AGE_THRESHOLD = 16;
+
 export function isActive(accountStatus) {
   return accountStatus === ACCOUNT_STATUS.APPROVED;
 }

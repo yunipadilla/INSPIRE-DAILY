@@ -10,14 +10,10 @@ import { findByEmail, createUser, toClientUser, confirmParentalConsentByToken } 
 import { requestPasswordReset, completePasswordReset } from '../services/passwordResetService.js';
 import { requireAuth } from '../middleware/auth.js';
 import { loginLimiter, signupLimiter, passwordResetLimiter } from '../middleware/rateLimit.js';
-import { ACCOUNT_STATUS, isPending, isBlocked } from '../config/accountStatus.js';
+import { ACCOUNT_STATUS, isPending, isBlocked, PARENTAL_CONSENT_ENABLED, UNDER_AGE_THRESHOLD } from '../config/accountStatus.js';
 
 const router = Router();
 const PARENTAL_CONSENT_TOKEN_TTL_HOURS = 72;
-const UNDER_AGE_THRESHOLD = 16;
-// Parental consent is disabled for now per program decision — flip this back
-// to true to re-enable the under-16 gate without any other code changes.
-const PARENTAL_CONSENT_ENABLED = false;
 
 const COOKIE_OPTIONS = {
   httpOnly: true,

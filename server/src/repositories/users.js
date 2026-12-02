@@ -29,8 +29,8 @@ export async function findByIdWithSecrets(id) {
   return rows[0] || null;
 }
 
-export async function createUser(data) {
-  const { rows } = await query(
+export async function createUser(data, runQuery = query) {
+  const { rows } = await runQuery(
     `insert into users
       (email, password_hash, first_name, last_name, birthday, phone, profile_photo_url,
        app_role, account_status, quote_of_day, parental_consent_required,
