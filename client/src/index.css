@@ -176,6 +176,21 @@ body {
   transform: scale(0.97);
 }
 
+/* Celebrations have a light gradient in both themes, so their actions use
+   fixed text and fill pairs instead of inheriting the gradient's text tokens. */
+.celebration-action {
+  @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-onbrand bg-white px-4 py-2 text-sm font-semibold text-onbrand hover:bg-sky-50;
+}
+
+.celebration-action-primary {
+  @apply bg-onbrand text-white hover:bg-onbrand/90;
+}
+
+.celebration-action:focus-visible {
+  outline: 2px solid rgb(var(--color-on-brand));
+  outline-offset: 2px;
+}
+
 /* Colorful circular icon badge — every icon in the app sits inside one of
    these rather than floating bare. A soft inner top highlight + gentle drop
    shadow gives it the same "small bubble" feel as everything else. */

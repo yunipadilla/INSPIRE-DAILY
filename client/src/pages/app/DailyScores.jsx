@@ -218,14 +218,14 @@ export default function DailyScores() {
                   <a
                     href={`/apps/icf-reflect?from=daily-scores&date=${encodeURIComponent(activeDate)}`}
                     target="_parent"
-                    className="pressable rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-surface-elevated"
+                    className="pressable celebration-action celebration-action-primary"
                   >
                     Yes, continue journaling
                   </a>
                   <button
                     type="button"
                     onClick={() => setShowCelebration(false)}
-                    className="pressable rounded-lg bg-surface-elevated px-4 py-2 text-sm font-semibold text-navy"
+                    className="pressable celebration-action"
                   >
                     No thanks
                   </button>

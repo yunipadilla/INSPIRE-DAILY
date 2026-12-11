@@ -31,7 +31,7 @@ export default function GoalCelebration({ message, onClose, theme = 'default', c
         {children ?? <button
           type="button"
           onClick={onClose}
-          className="pressable mt-2 rounded-lg px-6 py-2 bg-surface-elevated font-semibold text-navy shadow-sm"
+          className="pressable celebration-action mt-2 shadow-sm"
         >
           Nice!
         </button>}
