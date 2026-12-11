@@ -12,7 +12,7 @@ const THEMES = {
   default: { emoji: '🎉', gradient: 'gradient-rainbow', colors: ['#6ee7b7', '#38bdf8', '#818cf8', '#e879f9', '#fb7185'] },
 };
 
-export default function GoalCelebration({ message, onClose, theme = 'default' }) {
+export default function GoalCelebration({ message, onClose, theme = 'default', children }) {
   const { emoji, gradient, colors } = THEMES[theme] || THEMES.default;
 
   useEffect(() => {
@@ -28,12 +28,13 @@ export default function GoalCelebration({ message, onClose, theme = 'default' })
       >
         <div className="text-5xl">{emoji}</div>
         <h2 className="text-xl font-bold text-navy">{message}</h2>
-        <button
+        {children ?? <button
+          type="button"
           onClick={onClose}
           className="pressable mt-2 rounded-lg px-6 py-2 bg-surface-elevated font-semibold text-navy shadow-sm"
         >
           Nice!
-        </button>
+        </button>}
       </div>
     </div>
   );

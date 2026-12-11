@@ -186,6 +186,16 @@ export default function InspireChallenge() {
   const [restDayJustConfirmed, setRestDayJustConfirmed] = useState(false);
   const [projectHours, setProjectHours] = useState('');
   const [projectMins, setProjectMins] = useState('');
+  const [volunteerOptions, setVolunteerOptions] = useState(null);
+  const [volunteerOptionsFailed, setVolunteerOptionsFailed] = useState(false);
+  const [volunteer, setVolunteer] = useState({ category: '', eventType: '' });
+
+  function loadVolunteerOptions() {
+    setVolunteerOptionsFailed(false);
+    apiFetch('/summer-challenge/volunteer-options')
+      .then(setVolunteerOptions)
+      .catch(() => setVolunteerOptionsFailed(true));
+  }
 
   useEffect(() => {
     apiFetch('/summer-challenge/today').then((res) => {
@@ -196,6 +206,7 @@ export default function InspireChallenge() {
       setLeaderboard(d.entries);
       setLeaderboardVisible(d.visible !== false);
     });
+    loadVolunteerOptions();
   }, []);
 
   function update(field, value) {
@@ -219,6 +230,8 @@ export default function InspireChallenge() {
   const livePoints = calculateSummerPoints(scoredEntry, formDate);
   const readingPointsEarned = readingPoints(readingSessionsShown, formDate);
   const projectWorkPointsEarned = projectWorkPoints(entry.projectMinutes);
+  const hasVolunteerTime = entry.projectMinutes > 0;
+  const needsVolunteerDetails = hasVolunteerTime && (!volunteer.category || !volunteer.eventType);
 
   if (!data) return <div className="py-10 text-center text-ink-secondary">Loading…</div>;
 
@@ -261,6 +274,7 @@ export default function InspireChallenge() {
   if (data.yesterday?.isSunday && !data.yesterday?.acknowledged) {
     async function confirmRestDay() {
       setAckSubmitting(true);
+      setError('');
       try {
         await apiFetch('/summer-challenge/rest-day-ack', { method: 'POST', body: { date: data.yesterday.date } });
         setRestDayJustConfirmed(true);
@@ -299,10 +313,15 @@ export default function InspireChallenge() {
   const totalPoints = result?.date === activeDate ? result.totalPoints : activeDay.existing?.totalPoints;
 
   async function handleSubmit() {
+    if (submitting || needsVolunteerDetails) return;
     setSubmitting(true);
     setError('');
     try {
-      const submitted = await apiFetch('/summer-challenge', { method: 'POST', body: { ...scoredEntry, date: activeDate } });
+      const volunteerDetails = hasVolunteerTime ? volunteer : null;
+      const submitted = await apiFetch('/summer-challenge', {
+        method: 'POST',
+        body: { ...scoredEntry, date: activeDate, volunteerDetails },
+      });
       setResult(submitted);
     } catch (err) {
       setError(err.data?.error || err.message);
@@ -479,6 +498,36 @@ export default function InspireChallenge() {
             {projectWorkPointsEarned > 0 ? `+${projectWorkPointsEarned} pt${projectWorkPointsEarned === 1 ? '' : 's'}` : '0 pts'}
           </span>
         </div>
+        {hasVolunteerTime && (
+          <fieldset className="mt-3 space-y-3 border-t border-hairline pt-3">
+            <legend className="text-sm font-bold text-navy">Volunteer details <span className="font-normal text-ink-muted">(required)</span></legend>
+            {volunteerOptions ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-navy">
+                  Type of hours
+                  <select className="input mt-1 w-full" required value={volunteer.category} onChange={(e) => setVolunteer({ ...volunteer, category: e.target.value })}>
+                    <option value="">Choose a type</option>
+                    {volunteerOptions.categories.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium text-navy">
+                  Program or event
+                  <select className="input mt-1 w-full" required value={volunteer.eventType} onChange={(e) => setVolunteer({ ...volunteer, eventType: e.target.value })}>
+                    <option value="">Choose a program or event</option>
+                    {volunteerOptions.events.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+                  </select>
+                </label>
+              </div>
+            ) : volunteerOptionsFailed ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm text-danger">Couldn’t load the volunteer options.</p>
+                <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={loadVolunteerOptions}>Try again</button>
+              </div>
+            ) : (
+              <p role="status" className="text-sm text-ink-secondary">Loading volunteer options…</p>
+            )}
+          </fieldset>
+        )}
       </CategoryCard>
 
       <CategoryCard title="Cold Plunge / Cold Shower" points="up to 1 pt">
@@ -500,11 +549,12 @@ export default function InspireChallenge() {
         correct. Submissions cannot be edited after they are sent.
       </div>
 
-      {error && <p className="text-sm font-semibold text-danger">{error}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-danger">{error}</p>}
+      {needsVolunteerDetails && <p className="text-sm text-ink-secondary">Choose a type of hours and a program or event to submit your volunteer time.</p>}
 
       <button
         onClick={handleSubmit}
-        disabled={submitting}
+        disabled={submitting || needsVolunteerDetails}
         className="btn-bubble w-full py-3 text-navy gradient-inspire-challenge"
       >
         {submitting ? 'Submitting…' : `Submit My Points · ${livePoints} pts`}

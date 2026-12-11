@@ -44,6 +44,11 @@
 import { query } from '../db.js';
 import { PROJECT_WORK_LAUNCH_DATE } from '../config/constants.js';
 import { getCheckpointForUser, getAllCheckpoints } from '../repositories/base44Checkpoints.js';
+import { volunteerCategories, volunteerEvents } from '../lib/volunteerDetails.js';
+
+const hourTypeLabels = new Map(volunteerCategories.map(({ value, label }) => [value, label]));
+// Keep the label for hours recorded before TAO was removed from the form.
+const eventLabels = new Map([['tao', 'TAO'], ...volunteerEvents.map(({ value, label }) => [value, label])]);
 
 /** First day ('YYYY-MM-01') of a checkpoint's own challenge_period
  * ('YYYY-MM'), or null if the checkpoint has no period-scoped data — a
@@ -57,11 +62,20 @@ function checkpointPeriodStart(checkpoint) {
  * rounded, + current minutes, + any applicable checkpoint minutes), never
  * negative, never fabricated. */
 export async function resolveVolunteerMinutesForUser(userId, startDate, endDate) {
+  const { totalMinutes } = await resolveVolunteerTimeForUser(userId, startDate, endDate);
+  return totalMinutes;
+}
+
+/** The same total with an optional breakdown of entries that recorded both selections. */
+export async function resolveVolunteerTimeForUser(userId, startDate, endDate, { includeBreakdown = false } = {}) {
   const checkpoint = await getCheckpointForUser(userId);
   const periodStart = checkpointPeriodStart(checkpoint);
   const applies = checkpoint?.volunteer_minutes_checkpoint != null && periodStart && startDate <= checkpoint.checkpoint_date;
   const cpDate = applies ? checkpoint.checkpoint_date : null;
   const cpPeriodStart = applies ? periodStart : null;
+  const classification = includeBreakdown
+    ? `volunteer_details->>'category' as category, volunteer_details->>'eventType' as "eventType",`
+    : '';
 
   const [legacyRes, currentRes] = await Promise.all([
     query(
@@ -72,16 +86,27 @@ export async function resolveVolunteerMinutesForUser(userId, startDate, endDate)
       [userId, startDate, endDate, PROJECT_WORK_LAUNCH_DATE, cpPeriodStart, cpDate]
     ),
     query(
-      `select coalesce(sum(project_minutes), 0)::int as minutes
+      `select ${classification} coalesce(sum(project_minutes), 0)::int as minutes
          from summer_entries
         where user_id = $1 and date between $2 and $3 and date >= $4
-          and not (date >= coalesce($5::date, '9999-12-31'::date) and date <= coalesce($6::date, '0001-01-01'::date))`,
+          and not (date >= coalesce($5::date, '9999-12-31'::date) and date <= coalesce($6::date, '0001-01-01'::date))
+          ${includeBreakdown ? 'group by 1, 2' : ''}`,
       [userId, startDate, endDate, PROJECT_WORK_LAUNCH_DATE, cpPeriodStart, cpDate]
     ),
   ]);
   const legacyMinutes = Math.round(Number(legacyRes.rows[0].hours) * 60);
   const checkpointMinutes = applies ? checkpoint.volunteer_minutes_checkpoint : 0;
-  return legacyMinutes + currentRes.rows[0].minutes + checkpointMinutes;
+  const currentMinutes = currentRes.rows.reduce((total, row) => total + row.minutes, 0);
+  const totalMinutes = legacyMinutes + currentMinutes + checkpointMinutes;
+  if (!includeBreakdown) return { totalMinutes };
+
+  const breakdown = currentRes.rows.flatMap(({ category, eventType, minutes }) => {
+    const hourType = hourTypeLabels.get(category);
+    const event = eventLabels.get(eventType);
+    return hourType && event && minutes > 0 ? [{ hourType, event, minutes }] : [];
+  });
+  breakdown.sort((a, b) => b.minutes - a.minutes || a.hourType.localeCompare(b.hourType) || a.event.localeCompare(b.event));
+  return { totalMinutes, breakdown };
 }
 
 /**

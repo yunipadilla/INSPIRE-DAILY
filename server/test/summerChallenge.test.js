@@ -18,10 +18,30 @@ import {
   LEGACY_SUMMER_CHALLENGE_MAX_POINTS,
 } from '../src/lib/summerChallenge.js';
 import { expectedTotalForRow } from '../src/agents/summerChallengeAgent.js';
+import { readVolunteerDetails, volunteerEvents } from '../src/lib/volunteerDetails.js';
 
 const OLD_DAY = '2026-11-23'; // last day scored under the original cap
 const NEW_DAY = '2026-11-24'; // first day scored under the 1.5 cap
 const LATER_DAY = '2027-03-15';
+
+test('Volunteer time requires both selections from the current event list', () => {
+  assert.deepEqual(volunteerEvents.map((event) => event.label), [
+    'Not Alone', 'Tournaments', 'No Quit HP', 'Retreats', 'Other ICF event',
+  ]);
+  for (const input of [
+    null,
+    { category: 'event' },
+    { eventType: 'no-quit-hp' },
+    { category: 'event', eventType: '' },
+    { category: 'event', eventType: 'tao' },
+  ]) {
+    assert.equal(readVolunteerDetails(input, 30).success, false);
+  }
+  assert.deepEqual(readVolunteerDetails(null, 0), { success: true, data: null });
+  assert.deepEqual(readVolunteerDetails({
+    category: 'coaching', eventType: 'no-quit-hp', title: 'From an older form',
+  }, 30), { success: true, data: { category: 'coaching', eventType: 'no-quit-hp' } });
+});
 
 // Verbatim copy of the scoring formula as it stood BEFORE the Reading change.
 // If the shared code ever drifts for any other category, or for old dates,

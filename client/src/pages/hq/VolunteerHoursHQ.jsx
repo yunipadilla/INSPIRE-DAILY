@@ -53,7 +53,7 @@ export default function VolunteerHoursHQ() {
     <div className="space-y-6">
       <PageTitle>Volunteer Hours</PageTitle>
       <p className="text-xs text-ink-muted -mt-4">
-        Sourced from Daily Scores' volunteer-hours field — the single authoritative source, never double-counted with any other table.
+        Totals combine historical Daily Scores hours and current Inspire Challenge hours.
       </p>
 
       <div className="grid grid-cols-2 gap-3">

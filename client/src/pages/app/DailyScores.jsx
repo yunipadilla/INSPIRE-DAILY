@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import ScoreSlider from '../../components/ScoreSlider';
 import GoalCelebration from '../../components/goals/GoalCelebration';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, insideInspireHq } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateLabel, formatFullDateLabel } from '../../lib/pacificTime';
 
@@ -146,6 +146,7 @@ export default function DailyScores() {
   const alreadyDone = (result && result.date === activeDate) || activeDay.alreadySubmitted;
   const streakCount = result?.streakCount ?? data.streakCount;
   const streakShields = result?.streakShields ?? data.streakShields;
+  const reflectInHq = insideInspireHq && new URLSearchParams(window.location.search).get('reflect') === '1';
 
   async function handleSubmit() {
     setError('');
@@ -209,7 +210,29 @@ export default function DailyScores() {
                 : `Daily Scores submitted! ${streakCount}-day streak 🔥`
             }
             onClose={() => setShowCelebration(false)}
-          />
+          >
+            {reflectInHq ? (
+              <div className="space-y-3">
+                <p className="text-sm text-navy">Your Daily Scores are saved. Would you like to keep journaling in ICF Reflect?</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <a
+                    href={`/apps/icf-reflect?from=daily-scores&date=${encodeURIComponent(activeDate)}`}
+                    target="_parent"
+                    className="pressable rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-surface-elevated"
+                  >
+                    Yes, continue journaling
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setShowCelebration(false)}
+                    className="pressable rounded-lg bg-surface-elevated px-4 py-2 text-sm font-semibold text-navy"
+                  >
+                    No thanks
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </GoalCelebration>
         )}
       </div>
     );
@@ -330,17 +353,6 @@ export default function DailyScores() {
         {submitting ? 'Submitting…' : `Submit ${isYesterday ? "Yesterday's" : "Today's"} Score`}
       </button>
 
-      {showCelebration && (
-        <GoalCelebration
-          theme="dailyScores"
-          message={
-            result?.earnedShield
-              ? `${streakCount}-day streak — you earned a shield! 🛡️`
-              : `Daily Scores submitted! ${streakCount}-day streak 🔥`
-          }
-          onClose={() => setShowCelebration(false)}
-        />
-      )}
     </div>
   );
 }

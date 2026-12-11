@@ -7,6 +7,7 @@ import { getSubmissionWindow, isEligibleSubmissionDate, eligibilityMessageFor } 
 import { findByUserAndDate, insertSummerEntry, monthlySummerLeaderboard } from '../repositories/summerEntries.js';
 import { findAcknowledgement, acknowledgeRestDay } from '../repositories/restDayAcknowledgements.js';
 import { resolveVolunteerMinutesForUser, minutesToHours } from '../services/volunteerTimeService.js';
+import { readVolunteerDetails, volunteerCategories, volunteerEvents } from '../lib/volunteerDetails.js';
 
 const REST_DAY_SOURCE = 'inspire_challenge';
 const router = Router();
@@ -25,6 +26,7 @@ function toClientEntry(e) {
     nutrition: e.nutrition,
     coldPlungeType: e.cold_plunge_type,
     projectMinutes: e.project_minutes || 0,
+    volunteerDetails: e.volunteer_details ?? null,
     totalPoints: Number(e.total_points),
   };
 }
@@ -97,6 +99,10 @@ router.get('/today', async (req, res) => {
   });
 });
 
+router.get('/volunteer-options', async (_req, res) => {
+  res.json({ categories: volunteerCategories, events: volunteerEvents });
+});
+
 /** Confirms "yesterday was a rest day" for Inspire Challenge — same narrow
  * acknowledgement mechanism as Daily Scores, own `source` so each surfaces
  * its own confirmation independently. Never writes a summer_entries row. */
@@ -152,11 +158,13 @@ router.post('/', async (req, res) => {
   }
 
   const values = buildSummerEntryValues(req.body, targetDate);
+  const details = readVolunteerDetails(req.body?.volunteerDetails, values.projectMinutes);
+  if (!details.success) return res.status(400).json({ error: 'Choose the type of volunteer hours and the program or event.' });
 
   const totalPoints = calculateSummerPoints(values, targetDate);
   let record;
   try {
-    record = await insertSummerEntry(req.user.id, targetDate, values, totalPoints);
+    record = await insertSummerEntry(req.user.id, targetDate, values, totalPoints, details.data);
   } catch (err) {
     // Two simultaneous submissions for the same day: the database's
     // UNIQUE (user_id, date) lets exactly one win. The loser is a duplicate,

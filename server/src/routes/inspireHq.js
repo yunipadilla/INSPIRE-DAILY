@@ -10,7 +10,7 @@ import { signupSchema } from '../lib/validators.js';
 import { ACCOUNT_STATUS, PARENTAL_CONSENT_ENABLED, UNDER_AGE_THRESHOLD } from '../config/accountStatus.js';
 import { ptDateString } from '../config/pacificTime.js';
 import { createUser } from '../repositories/users.js';
-import { resolveVolunteerMinutesForUser } from '../services/volunteerTimeService.js';
+import { resolveVolunteerTimeForUser } from '../services/volunteerTimeService.js';
 
 const router = Router();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -214,15 +214,22 @@ router.get('/overview', async (req, res, next) => {
     const member = await linkedMember(hqUserId);
     if (!member) return res.status(404).json({ error: 'No linked Inspire Daily account.' });
 
-    const [volunteerMinutes, { rows: badges }] = await Promise.all([
-      resolveVolunteerMinutesForUser(member.id, '0001-01-01', ptDateString()),
+    const today = ptDateString();
+    const [volunteerTime, { rows: badges }, { rows: [challenge] }] = await Promise.all([
+      resolveVolunteerTimeForUser(member.id, '0001-01-01', today, { includeBreakdown: true }),
       query(
         `select id::text, name, description, icon_emoji as icon, earned_date::text as "earnedOn"
            from public.badges where user_id = $1 order by earned_date desc, id`,
         [member.id],
       ),
+      query('select count(*)::int as "checkIns" from public.summer_entries where user_id = $1 and date <= $2', [member.id, today]),
     ]);
-    return res.json({ volunteerMinutes, badges, streakDays: member.streak_count, shields: member.streak_shields });
+    return res.json({
+      volunteerMinutes: volunteerTime.totalMinutes,
+      volunteerBreakdown: volunteerTime.breakdown,
+      badges, streakDays: member.streak_count, shields: member.streak_shields,
+      ...(challenge.checkIns > 0 && { challengeCheckIns: challenge.checkIns }),
+    });
   } catch (error) {
     return next(error);
   }

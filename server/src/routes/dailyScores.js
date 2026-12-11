@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { dailyScoreSchema } from '../lib/validators.js';
-import { getSubmissionWindow, isEligibleSubmissionDate, eligibilityMessageFor } from '../lib/submissionWindow.js';
-import { findByUserAndDate, insertDailyScore } from '../repositories/dailyScores.js';
+import { getSubmissionWindow, isEligibleSubmissionDate, eligibilityMessageFor, SUBMISSION_DATE_PATTERN } from '../lib/submissionWindow.js';
+import { findByUserAndDate, insertDailyScore, listJournalScoresForUser } from '../repositories/dailyScores.js';
 import { STREAK_CONSTANTS } from '../lib/streakEngine.js';
 import { reconcileUser } from '../services/streakService.js';
 import { postCelebration } from '../repositories/celebrationFeed.js';
@@ -80,6 +80,23 @@ router.get('/today', requireAuth, async (req, res) => {
     streakCount: req.user.streak_count,
     streakShields: req.user.streak_shields,
   });
+});
+
+// ICF Reflect displays the saved record directly. Only the linked member's
+// session can read it, and Reflect never copies it into its own journal table.
+router.get('/journal', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const before = req.query.before ?? null;
+  if (before !== null) {
+    const day = typeof before === 'string' && SUBMISSION_DATE_PATTERN.test(before) ? new Date(before + 'T00:00:00Z') : null;
+    if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== before) {
+      return res.status(400).json({ error: 'Choose a valid journal date.' });
+    }
+  }
+  const pageSize = 100;
+  const rows = await listJournalScoresForUser(req.user.id, before, pageSize + 1);
+  const entries = rows.slice(0, pageSize);
+  return res.json({ entries, nextBefore: rows.length > pageSize ? entries.at(-1).date : null });
 });
 
 /**

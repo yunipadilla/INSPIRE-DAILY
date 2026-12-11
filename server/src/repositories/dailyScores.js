@@ -16,6 +16,19 @@ export async function listDatesForUser(userId, limit = 400) {
   return rows.map((r) => r.date);
 }
 
+export async function listJournalScoresForUser(userId, before, limit) {
+  const { rows } = await query(
+    `select date::text as date, challenges, earned_way as "earnedWay", best_self as "bestSelf",
+            ceo_mindset as "ceoMindset", grit, happiness, sleep, goals_worked_on as "goalsWorkedOn"
+       from daily_scores
+      where user_id = $1 and date < coalesce($2::date, 'infinity'::date)
+      order by date desc
+      limit $3`,
+    [userId, before, limit],
+  );
+  return rows;
+}
+
 export async function insertDailyScore(userId, date, values) {
   const total = values.bestSelf + values.ceoMindset + values.grit + values.happiness + values.sleep;
 
