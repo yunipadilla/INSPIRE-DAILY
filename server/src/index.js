@@ -38,7 +38,8 @@ app.use(cors({ origin: env.clientOrigin, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+// `commit` (set by Render) lets a deploy be confirmed from outside.
+app.get('/api/health', (req, res) => res.json({ ok: true, commit: process.env.RENDER_GIT_COMMIT ? process.env.RENDER_GIT_COMMIT.slice(0, 7) : null }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);

@@ -227,3 +227,79 @@ test('calculateStreak (migration tooling wrapper) agrees with replay', () => {
   const days = requiredDays(MON, 9);
   assert.equal(calculateStreak(days, addDays(days.at(-1), 1)), 9);
 });
+
+// ── Audited admin overrides (streak_admin_corrections `[replay-override]` rows) ──
+import { overridesFromCorrections, REPLAY_OVERRIDE_REASON_PREFIX } from '../src/lib/streakEngine.js';
+
+// The McAdam pattern: a long streak, the last shield covers Fri Dec 11, Sat Dec 12 is missed with no shield left.
+const decDays = (() => { const out = []; for (let d = '2026-11-30'; d <= '2026-12-10'; d = addDays(d, 1)) if (new Date(d + 'T12:00:00Z').getUTCDay() !== 0) out.push(d); return out; })();
+const BASE = { date: '2026-11-29', streak: 72, shields: 0 }; // stands in for the long history before Nov 30 (shield earned Dec 7, used Dec 11)
+const OVR = [{ date: '2026-12-12', streak: 83 }];
+const SUN_NOON_AFTER = { today: '2026-12-13', beforeNoon: false };
+
+test('O1: without an override, the missed Saturday resets the streak once its deadline closes (Sunday noon)', () => {
+  const before = replayStreak({ submittedDates: decDays, baseline: BASE, today: '2026-12-13', beforeNoon: true });
+  const after = replayStreak({ submittedDates: decDays, baseline: BASE, ...SUN_NOON_AFTER });
+  assert.deepEqual([before.streak, before.pendingDates], [82, ['2026-12-12']]); // 72 + 10 required days; Dec 11 covered by the shield
+  assert.ok(before.events.some((e) => e.type === 'consumed' && e.date === '2026-12-11' && e.streakValue === 82));
+  assert.equal(after.streak, 0);
+  assert.ok(after.events.some((e) => e.type === 'reset' && e.date === '2026-12-12'));
+});
+
+test('O2: the override sets the streak on its date and changes nothing else (shields, earned/consumed events)', () => {
+  const plain = replayStreak({ submittedDates: decDays, baseline: BASE, ...SUN_NOON_AFTER });
+  const r = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: OVR, ...SUN_NOON_AFTER });
+  assert.deepEqual([r.streak, r.shields, r.progress, r.lastContinuityDate], [83, plain.shields, 0, '2026-12-12']);
+  const ledger = (x) => x.events.filter((e) => e.type === 'earned' || e.type === 'consumed');
+  assert.deepEqual(ledger(r), ledger(plain)); // no shield granted, none removed, history unchanged
+  assert.ok(r.events.some((e) => e.type === 'override' && e.date === '2026-12-12' && e.streakValue === 83 && e.previousStreak === 0));
+});
+
+test('O3: Sunday after the override is protected; a genuine Monday submission makes 84', () => {
+  assert.equal(replayStreak({ submittedDates: decDays, baseline: BASE, overrides: OVR, today: '2026-12-14', beforeNoon: true }).streak, 83);
+  const r = replayStreak({ submittedDates: [...decDays, '2026-12-14'], baseline: BASE, overrides: OVR, today: '2026-12-15', beforeNoon: false });
+  assert.deepEqual([r.streak, r.lastContinuityDate], [84, '2026-12-14']);
+});
+
+test('O4: Monday still pending before Tuesday noon; a real Monday miss (no shield) resets after the deadline', () => {
+  const pending = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: OVR, today: '2026-12-15', beforeNoon: true });
+  assert.deepEqual([pending.streak, pending.pendingDates], [83, ['2026-12-14', '2026-12-15']]); // Tuesday itself is also still open
+  const missed = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: OVR, today: '2026-12-15', beforeNoon: false });
+  assert.equal(missed.streak, 0);
+});
+
+test('O5: after the override, 7 genuine days earn a shield normally (progress restarts at the override)', () => {
+  const next = []; for (let d = '2026-12-14'; next.length < 7; d = addDays(d, 1)) if (new Date(d + 'T12:00:00Z').getUTCDay() !== 0) next.push(d);
+  const r = replayStreak({ submittedDates: [...decDays, ...next], baseline: BASE, overrides: OVR, ...after(next.at(-1)) });
+  assert.deepEqual([r.streak, r.shields], [90, 1]);
+  assert.ok(r.events.some((e) => e.type === 'earned' && e.date === next.at(-1) && e.streakValue === 90));
+});
+
+test('O6: replaying with the override is idempotent and an override on/before the checkpoint is ignored', () => {
+  const runs = Array.from({ length: 5 }, () => JSON.stringify(replayStreak({ submittedDates: decDays, baseline: BASE, overrides: OVR, ...SUN_NOON_AFTER })));
+  assert.equal(new Set(runs).size, 1);
+  const ignored = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: [{ date: '2026-11-29', streak: 500 }], ...SUN_NOON_AFTER });
+  assert.equal(ignored.streak, 0);
+});
+
+test('O7: an override dated on a Sunday or a future date behaves sensibly', () => {
+  const sunday = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: [{ date: '2026-12-13', streak: 83 }], today: '2026-12-14', beforeNoon: true });
+  assert.equal(sunday.streak, 83);
+  const future = replayStreak({ submittedDates: decDays, baseline: BASE, overrides: [{ date: '2026-12-20', streak: 83 }], ...SUN_NOON_AFTER });
+  assert.equal(future.streak, 0); // not reached yet
+});
+
+test('O8: only [replay-override] correction rows become replay inputs; audit-only rows are ignored', () => {
+  const rows = [
+    { correction_date: '2026-09-09', corrected_streak: 7, reason: 'base44-migration-catchup-2026-09-09', applied_at: '2026-09-09T20:36:44Z' },
+    { correction_date: '2026-10-04', corrected_streak: 29, reason: 'repair-2026-10-04: canonical chronological replay', applied_at: '2026-10-05T05:11:10Z' },
+    { correction_date: '2026-12-12', corrected_streak: 83, reason: `${REPLAY_OVERRIDE_REASON_PREFIX}admin restore`, applied_at: '2026-12-13T21:00:00Z' },
+  ];
+  assert.deepEqual(overridesFromCorrections(rows), [{ date: '2026-12-12', streak: 83 }]);
+  assert.deepEqual(overridesFromCorrections([]), []);
+});
+
+test('O9: users without overrides replay exactly as before (no behavior change for anyone else)', () => {
+  const inputs = [{ submittedDates: decDays, baseline: BASE, ...SUN_NOON_AFTER }, { submittedDates: [...requiredDays(MON, 9), ...requiredDays('2026-11-16', 5)], today: '2026-11-25', beforeNoon: false }];
+  for (const i of inputs) assert.deepEqual(replayStreak({ ...i, overrides: [] }), replayStreak(i));
+});

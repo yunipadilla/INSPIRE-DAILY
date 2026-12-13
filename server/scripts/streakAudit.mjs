@@ -5,7 +5,7 @@
 //   node scripts/streakAudit.mjs            # table
 //   node scripts/streakAudit.mjs --json     # machine-readable
 import { query } from '../src/db.js';
-import { replayStreak, baselineFromCheckpoint, clockFrom } from '../src/lib/streakEngine.js';
+import { replayStreak, baselineFromCheckpoint, overridesFromCorrections, clockFrom, REPLAY_OVERRIDE_REASON_PREFIX } from '../src/lib/streakEngine.js';
 
 const asJson = process.argv.includes('--json');
 const clock = clockFrom(new Date());
@@ -28,7 +28,8 @@ for (const u of users) {
   const { rows } = await query('select date::text as d, submitted_at from daily_scores where user_id = $1 order by date', [u.id]);
   const dates = rows.map((r) => r.d);
   const cp = cpByUser.get(u.id) || null;
-  const r = replayStreak({ submittedDates: dates, baseline: baselineFromCheckpoint(cp), ...clock });
+  const { rows: ovr } = await query('select correction_date::text as correction_date, corrected_streak, reason, applied_at from streak_admin_corrections where user_id = $1 and reason like $2', [u.id, `${REPLAY_OVERRIDE_REASON_PREFIX}%`]);
+  const r = replayStreak({ submittedDates: dates, baseline: baselineFromCheckpoint(cp), overrides: overridesFromCorrections(ovr), ...clock });
 
   const streakOk = r.streak === u.streak_count;
   const shieldsOk = r.shields === u.streak_shields;

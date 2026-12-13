@@ -11,7 +11,8 @@
  *      runs for the same user serialize instead of racing);
  *   2. recomputes state with the pure chronological replay in
  *      lib/streakEngine.js from real data only (daily_scores + the
- *      checkpoint baseline, applied once);
+ *      checkpoint baseline, applied once, + any audited single-user
+ *      `[replay-override]` rows in streak_admin_corrections);
  *   3. checks invariants and refuses to write — logging loudly instead —
  *      if the result would raise a streak or shield count by more than the
  *      number of genuinely new Daily Score rows since the last reconcile
@@ -28,10 +29,13 @@
  * nothing new.
  */
 import { query, withTransaction } from '../db.js';
-import { replayStreak, baselineFromCheckpoint, clockFrom, STREAK_CONSTANTS } from '../lib/streakEngine.js';
+import { replayStreak, baselineFromCheckpoint, overridesFromCorrections, clockFrom, REPLAY_OVERRIDE_REASON_PREFIX, STREAK_CONSTANTS } from '../lib/streakEngine.js';
 import { ptDateString, isBeforeNoonPT } from '../config/pacificTime.js';
 
 const LEDGER_TYPES = new Set(['earned', 'consumed']);
+// Audited single-user streak overrides (see REPLAY_OVERRIDE_REASON_PREFIX).
+export const OVERRIDES_SQL = `select correction_date::text as correction_date, corrected_streak, reason, applied_at
+   from streak_admin_corrections where user_id = $1 and reason like $2 order by applied_at`;
 const eventKey = (type, date) => `${type}|${date}`;
 
 /** Which reconciliation "window" an instant falls in. Deadlines only ever
@@ -79,6 +83,7 @@ export async function reconcileUser(userId, { now = new Date(), allowRebaseline 
       [userId]
     );
     const { rows: cpRows } = await client.query('select * from base44_checkpoints where user_id = $1', [userId]);
+    const { rows: overrideRows } = await client.query(OVERRIDES_SQL, [userId, `${REPLAY_OVERRIDE_REASON_PREFIX}%`]);
     const { rows: ledgerRows } = await client.query(
       `select id, event_type, event_date::text as event_date from streak_shield_events
         where user_id = $1 and voided_at is null and event_type in ('earned', 'consumed')`,
@@ -88,6 +93,7 @@ export async function reconcileUser(userId, { now = new Date(), allowRebaseline 
     const result = replayStreak({
       submittedDates: scoreRows.map((r) => r.date),
       baseline: baselineFromCheckpoint(checkpoint),
+      overrides: overridesFromCorrections(overrideRows),
       ...clockFrom(now),
     });
 
@@ -101,7 +107,9 @@ export async function reconcileUser(userId, { now = new Date(), allowRebaseline 
     }
     const lastAt = user.last_streak_reconciled_at ? new Date(user.last_streak_reconciled_at).getTime() : null;
     const checkpointChanged = checkpoint && lastAt !== null && new Date(checkpoint.migrated_at).getTime() > lastAt;
-    if (!report.anomaly && !allowRebaseline && !checkpointChanged && lastAt !== null) {
+    // A newly recorded admin override is itself the auditable event (same rule as a re-baselined checkpoint).
+    const overrideChanged = lastAt !== null && overrideRows.some((o) => new Date(o.applied_at).getTime() > lastAt);
+    if (!report.anomaly && !allowRebaseline && !checkpointChanged && !overrideChanged && lastAt !== null) {
       const newRows = scoreRows.filter((r) => new Date(r.submitted_at).getTime() > lastAt).length;
       if (after.streak > before.streak + newRows || after.shields > before.shields + newRows) {
         report.anomaly =
@@ -219,13 +227,15 @@ export function ensureProgramReconciled(now = new Date()) {
 /** Read-only resolved state for display (HQ panel's "progress to next
  * shield"). Never writes. */
 export async function resolveStreakState(userId, now = new Date()) {
-  const [{ rows: scoreRows }, { rows: cpRows }] = await Promise.all([
+  const [{ rows: scoreRows }, { rows: cpRows }, { rows: overrideRows }] = await Promise.all([
     query('select date::text as date from daily_scores where user_id = $1', [userId]),
     query('select * from base44_checkpoints where user_id = $1', [userId]),
+    query(OVERRIDES_SQL, [userId, `${REPLAY_OVERRIDE_REASON_PREFIX}%`]),
   ]);
   return replayStreak({
     submittedDates: scoreRows.map((r) => r.date),
     baseline: baselineFromCheckpoint(cpRows[0] || null),
+    overrides: overridesFromCorrections(overrideRows),
     ...clockFrom(now),
   });
 }

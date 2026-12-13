@@ -58,7 +58,7 @@ const MAX_REPLAY_DAYS = 3660;
  *   pendingDates: string[], countedDates: string[],
  * }}
  */
-export function replayStreak({ submittedDates, baseline = null, today, beforeNoon }) {
+export function replayStreak({ submittedDates, baseline = null, overrides = [], today, beforeNoon }) {
   const submitted = new Set(submittedDates);
   const events = [];
   const pendingDates = [];
@@ -75,50 +75,74 @@ export function replayStreak({ submittedDates, baseline = null, today, beforeNoo
     shields = clampShields(Number(baseline.shields) || 0);
     lastContinuityDate = streak > 0 ? baseline.date : null;
     cursor = addDays(baseline.date, 1);
-  } else {
-    const sorted = [...submitted].sort();
-    if (sorted.length === 0) {
-      return { streak: 0, shields: 0, progress: 0, lastContinuityDate: null, events, pendingDates, countedDates };
-    }
-    cursor = sorted[0];
   }
 
-  for (let i = 0; cursor <= today && i < MAX_REPLAY_DAYS; i++, cursor = addDays(cursor, 1)) {
-    if (ptDayOfWeek(cursor) === 0) continue; // Sunday: never required, never counts.
+  // Audited admin overrides ("as of the end of `date`, the streak is
+  // `streak`"). Only those after the baseline apply; for one date the last
+  // one given wins. They change the streak value only: shields are never
+  // granted or removed, so the shield balance and ledger stay real.
+  const overrideByDate = new Map();
+  for (const o of overrides || []) {
+    if (!o || !/^\d{4}-\d{2}-\d{2}$/.test(o.date) || !Number.isInteger(Number(o.streak)) || Number(o.streak) < 0) continue;
+    if (baseline && o.date <= baseline.date) continue;
+    overrideByDate.set(o.date, { date: o.date, streak: Number(o.streak) });
+  }
 
-    if (submitted.has(cursor)) {
+  if (!baseline) {
+    const starts = [...submitted, ...overrideByDate.keys()].sort();
+    if (starts.length === 0) {
+      return { streak: 0, shields: 0, progress: 0, lastContinuityDate: null, events, pendingDates, countedDates };
+    }
+    cursor = starts[0];
+  }
+
+  const processDay = (day) => {
+    if (ptDayOfWeek(day) === 0) return; // Sunday: never required, never counts.
+
+    if (submitted.has(day)) {
       streak += 1;
       progress += 1;
-      lastContinuityDate = cursor;
-      countedDates.push(cursor);
+      lastContinuityDate = day;
+      countedDates.push(day);
       if (progress >= SHIELD_INTERVAL_DAYS) {
         progress = 0;
         if (shields < MAX_SHIELDS) {
           shields += 1;
-          events.push({ type: 'earned', date: cursor, streakValue: streak });
+          events.push({ type: 'earned', date: day, streakValue: streak });
         }
       }
-      continue;
+      return;
     }
 
-    if (!isDeadlineClosed(cursor, today, beforeNoon)) {
-      pendingDates.push(cursor);
-      continue;
+    if (!isDeadlineClosed(day, today, beforeNoon)) {
+      pendingDates.push(day);
+      return;
     }
 
     // A real, closed miss.
     if (streak > 0 && shields > 0) {
       shields -= 1;
       progress = 0;
-      lastContinuityDate = cursor;
-      events.push({ type: 'consumed', date: cursor, streakValue: streak });
+      lastContinuityDate = day;
+      events.push({ type: 'consumed', date: day, streakValue: streak });
     } else if (streak > 0) {
-      events.push({ type: 'reset', date: cursor, streakValue: streak });
+      events.push({ type: 'reset', date: day, streakValue: streak });
       streak = 0;
       progress = 0;
       lastContinuityDate = null;
     } else {
       progress = 0;
+    }
+  };
+
+  for (let i = 0; cursor <= today && i < MAX_REPLAY_DAYS; i++, cursor = addDays(cursor, 1)) {
+    processDay(cursor);
+    const o = overrideByDate.get(cursor);
+    if (o) {
+      events.push({ type: 'override', date: cursor, streakValue: o.streak, previousStreak: streak });
+      streak = o.streak;
+      progress = 0; // shield-earning progress restarts from the corrected point
+      lastContinuityDate = streak > 0 ? cursor : null;
     }
   }
 
@@ -137,6 +161,19 @@ export function isDeadlineClosed(date, today, beforeNoon) {
 
 function clampShields(n) {
   return Math.min(MAX_SHIELDS, Math.max(0, n));
+}
+
+/** streak_admin_corrections rows whose reason starts with this tag are
+ * canonical replay inputs (an audited single-user streak override). Every
+ * other correction row is audit history only and never changes the replay. */
+export const REPLAY_OVERRIDE_REASON_PREFIX = '[replay-override] ';
+
+/** streak_admin_corrections rows -> replay overrides, oldest applied first. */
+export function overridesFromCorrections(rows) {
+  return (rows || [])
+    .filter((r) => typeof r.reason === 'string' && r.reason.startsWith(REPLAY_OVERRIDE_REASON_PREFIX))
+    .sort((a, b) => new Date(a.applied_at) - new Date(b.applied_at))
+    .map((r) => ({ date: r.correction_date ?? r.date, streak: r.corrected_streak ?? r.streak }));
 }
 
 /** A base44_checkpoints row -> replay baseline (or null). */
